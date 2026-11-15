@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/HomeHub/" />
+  <Folder Name="/HomeHub/src/">
+    <Project Path="HomeHub/src/HomeHub.Api/HomeHub.Api.csproj" />
+  </Folder>
+</Solution>

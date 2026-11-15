@@ -1,0 +1,23 @@
+# .NET 빌드 결과물
+**/bin/
+**/obj/
+
+# IDE 및 사용자별 설정
+.vs/
+*.user
+*.suo
+.DS_Store
+
+# VS Code 개인 설정
+.vscode/
+
+# 비밀 정보
+.env
+.env.*
+!.env.example
+**/appsettings.Local.json
+**/appsettings.Production.local.json
+
+# 로그
+*.log
+logs/
