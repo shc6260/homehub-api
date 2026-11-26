@@ -1,6 +1,9 @@
 <Solution>
   <Folder Name="/HomeHub/" />
   <Folder Name="/HomeHub/src/">
-    <Project Path="HomeHub/src/HomeHub.Api/HomeHub.Api.csproj" />
+    <Project Path="src/HomeHub.Api/HomeHub.Api.csproj" />
+  </Folder>
+  <Folder Name="/HomeHub/tests/">
+    <Project Path="tests/HomeHub.Api.Tests/HomeHub.Api.Tests.csproj" />
   </Folder>
 </Solution>
