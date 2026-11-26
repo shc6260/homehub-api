@@ -7,11 +7,11 @@ var builder = WebApplication.CreateBuilder(args);
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
-var connectionString = builder.Configuration.GetConnectionString("HomeHub")
-    ?? throw new InvalidOperationException("ConnectionStrings:HomeHub 설정이 필요합니다.");
-
-builder.Services.AddDbContext<HomeHubDbContext>(options =>
+builder.Services.AddDbContext<HomeHubDbContext>((services, options) =>
 {
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var connectionString = configuration.GetConnectionString("HomeHub")
+        ?? throw new InvalidOperationException("ConnectionStrings:HomeHub 설정이 필요합니다.");
     options.UseNpgsql(connectionString);
 
     if (builder.Environment.IsDevelopment())
@@ -23,6 +23,9 @@ builder.Services.AddDbContext<HomeHubDbContext>(options =>
 builder.Services.AddControllers();
 
 var app = builder.Build();
+
+if (app.Configuration.GetConnectionString("HomeHub") is null)
+    throw new InvalidOperationException("ConnectionStrings:HomeHub 설정이 필요합니다.");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -39,3 +42,5 @@ record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 {
     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
 }
+
+public partial class Program { }

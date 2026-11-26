@@ -80,7 +80,16 @@ public class CalendarEventsController : ControllerBase
         if (request.StartDate > request.EndDate)
             return BadRequest("시작일은 종료일보다 클 수 없습니다.");
 
-        var calendarEvent = request.ToEntity();
+        CalendarEvent calendarEvent;
+        try
+        {
+            calendarEvent = request.ToEntity();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+
         _dbContext.CalendarEvents.Add(calendarEvent);
 
         await _dbContext.SaveChangesAsync();

@@ -9,7 +9,7 @@ public class CalendarEventTests
     private static readonly TimeOnly Afternoon = new(14, 0);
 
     [Fact]
-    public void Create_AllDayEvent_SetsFieldsWithoutTimes()
+    public void 종일_일정을_생성하면_시간_없이_속성을_설정한다()
     {
         var endDate = EventDate.AddDays(1);
 
@@ -27,7 +27,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Create_TimedEvent_PreservesDatesAndTimes()
+    public void 시간_지정_일정을_생성하면_날짜와_시간을_유지한다()
     {
         var entity = CalendarEvent.Create("Appointment", null,
             EventDate, EventDate, Morning, Afternoon, false, null);
@@ -43,7 +43,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Create_TitleWithSurroundingWhitespace_TrimsTitle()
+    public void 일정을_생성하면_제목의_앞뒤_공백을_제거한다()
     {
         const string title = " \tFamily dinner \r\n";
 
@@ -57,7 +57,7 @@ public class CalendarEventTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" \t\r\n")]
-    public void Create_MissingTitle_ThrowsArgumentException(string? title)
+    public void 제목이_없으면_생성_시_인수_예외가_발생한다(string? title)
     {
         Assert.Throws<ArgumentException>(() => CalendarEvent.Create(title!, null,
             EventDate, EventDate, null, null, true, null));
@@ -66,7 +66,7 @@ public class CalendarEventTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Create_DefaultStartOrEndDate_ThrowsArgumentException(bool missingStartDate)
+    public void 시작일이나_종료일이_기본값이면_생성_시_인수_예외가_발생한다(bool missingStartDate)
     {
         var startDate = missingStartDate ? default : EventDate;
         var endDate = missingStartDate ? EventDate : default;
@@ -76,7 +76,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Create_EndDateBeforeStartDate_ThrowsArgumentException()
+    public void 종료일이_시작일보다_빠르면_생성_시_인수_예외가_발생한다()
     {
         var endDate = EventDate.AddDays(-1);
 
@@ -85,7 +85,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Create_AllDayEventWithTimes_ClearsBothTimes()
+    public void 종일_일정을_생성하면_입력한_시작과_종료_시간을_제거한다()
     {
         var entity = CalendarEvent.Create("Holiday", null,
             EventDate, EventDate, Afternoon, Morning, true, null);
@@ -98,7 +98,7 @@ public class CalendarEventTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Create_TimedEventMissingStartOrEndTime_ThrowsArgumentException(bool missingStartTime)
+    public void 시간_지정_일정에서_시작이나_종료_시간이_없으면_인수_예외가_발생한다(bool missingStartTime)
     {
         TimeOnly? startTime = missingStartTime ? null : Morning;
         TimeOnly? endTime = missingStartTime ? Afternoon : null;
@@ -110,7 +110,7 @@ public class CalendarEventTests
     [Theory]
     [InlineData(14)]
     [InlineData(15)]
-    public void Create_SameDayStartTimeAtOrAfterEndTime_ThrowsArgumentException(int startHour)
+    public void 같은_날_시작_시간이_종료_시간과_같거나_늦으면_인수_예외가_발생한다(int startHour)
     {
         var startTime = new TimeOnly(startHour, 0);
 
@@ -119,7 +119,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Create_TimedEventEndingAtMidnightNextDay_PreservesDatesAndTimes()
+    public void 다음_날_자정에_끝나는_일정의_날짜와_시간을_유지한다()
     {
         var startTime = new TimeOnly(23, 30);
         var endTime = TimeOnly.MinValue;
@@ -136,7 +136,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Update_ValidFields_ChangesEventAndRefreshesUpdatedAt()
+    public void 유효한_값으로_수정하면_일정_속성과_수정_시각을_갱신한다()
     {
         var entity = ExistingEvent();
         var createdAt = entity.CreatedAt;
@@ -166,7 +166,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Update_TimedEventToAllDay_ClearsBothTimes()
+    public void 시간_지정_일정을_종일로_바꾸면_시작과_종료_시간을_제거한다()
     {
         var entity = ExistingEvent();
 
@@ -181,7 +181,7 @@ public class CalendarEventTests
     [Theory]
     [InlineData("", 16)]
     [InlineData("Rescheduled", 15)]
-    public void Update_InvalidTitleOrEqualTimes_ThrowsAndPreservesState(string title, int endHour)
+    public void 제목이_없거나_시작과_종료_시간이_같으면_예외가_발생하고_기존_값을_유지한다(string title, int endHour)
     {
         var entity = ExistingEvent();
         var originalState = Snapshot(entity);
@@ -195,7 +195,7 @@ public class CalendarEventTests
     }
 
     [Fact]
-    public void Update_IdenticalFields_StillRefreshesUpdatedAt()
+    public void 기존과_동일한_값으로_수정해도_수정_시각을_갱신한다()
     {
         var entity = ExistingEvent();
         var originalState = Snapshot(entity);
