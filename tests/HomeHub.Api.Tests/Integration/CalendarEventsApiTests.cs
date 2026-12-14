@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using HomeHub.Api.Controllers;
 using HomeHub.Api.Data;
 using HomeHub.Api.Dtos;
 using HomeHub.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -16,12 +18,15 @@ public sealed class CalendarEventsApiTests(
     HomeHubWebApplicationFactory factory, ITestOutputHelper output)
     : IClassFixture<HomeHubWebApplicationFactory>, IAsyncLifetime
 {
+    private const string EventTypes = "/api/event-types";
     private const string Events = "/api/calendar-events";
     private static readonly DateOnly Day = new(2026, 11, 27);
     private readonly string _marker = $"HomeHubIntegration-{Guid.NewGuid():N}-";
     private readonly HashSet<long> _candidateIds = [];
     private HttpClient _client = null!;
     private bool _sentCreate;
+    private bool _sentTypeCreate;
+    private bool _addedImportSource;
 
     public Task InitializeAsync()
     {
@@ -85,6 +90,9 @@ public sealed class CalendarEventsApiTests(
         var row = await ReadRowAsync(created.Id);
         Assert.Equal(request.Title, row.Title);
         Assert.Equal(request.StartTime, row.StartTime);
+        Assert.Equal(EventType.DefaultName, read.EventTypeName);
+        Assert.Equal(read.EventTypeId, row.EventTypeId);
+        Assert.Null(row.ImportSourceId);
     }
 
     [Fact]
@@ -206,10 +214,148 @@ public sealed class CalendarEventsApiTests(
         Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
     }
 
+    [Fact]
+    public async Task 유형_관리와_일정_유형_변경은_기존_일정_데이터를_보존한다()
+    {
+        var defaultType = Assert.Single(await GetEventTypesAsync(), type =>
+            type.IsSystem && type.Name == EventType.DefaultName);
+        var first = await CreateEventTypeAsync("first");
+        var second = await CreateEventTypeAsync("second");
+        Assert.Equal(_marker + "first", first.Name);
+        Assert.False(first.IsSystem);
+
+        using var duplicate = await _client.PostAsJsonAsync(EventTypes, new { name = first.Name });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        using var duplicateUpdate = await _client.PutAsJsonAsync(
+            $"{EventTypes}/{second.Id}", new { name = first.Name });
+        Assert.Equal(HttpStatusCode.Conflict, duplicateUpdate.StatusCode);
+
+        using var protectedUpdate = await _client.PutAsJsonAsync(
+            $"{EventTypes}/{defaultType.Id}", new { name = _marker });
+        using var protectedDelete = await _client.DeleteAsync($"{EventTypes}/{defaultType.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, protectedUpdate.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, protectedDelete.StatusCode);
+
+        using var rename = await _client.PutAsJsonAsync($"{EventTypes}/{second.Id}",
+            new { name = $" {_marker}renamed ", color = "#123456", isSystem = true });
+        Assert.Equal(HttpStatusCode.NoContent, rename.StatusCode);
+        var renamed = Assert.Single(await GetEventTypesAsync(), type => type.Id == second.Id);
+        Assert.Equal(_marker + "renamed", renamed.Name);
+        Assert.False(renamed.IsSystem);
+
+        var create = NewRequest("classified", Day, Day);
+        create.EventTypeId = first.Id;
+        var created = await CreateAsync(create);
+        Assert.Equal(first.Id, (await GetAsync(created.Id)).EventTypeId);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeHubDbContext>();
+        var source = new ImportSource { Name = _marker + "source" };
+        _addedImportSource = true;
+        db.ImportSources.Add(source);
+        await db.SaveChangesAsync();
+        await db.CalendarEvents.Where(e => e.Id == created.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(e => e.ImportSourceId, source.Id));
+
+        var update = NewUpdate("updated", Day.AddDays(1));
+        update.EventTypeId = second.Id;
+        update.Description = "description";
+        update.IsAllDay = false;
+        update.StartTime = new TimeOnly(9, 0);
+        update.EndTime = new TimeOnly(10, 0);
+        update.Color = "#654321";
+        using var changed = await _client.PutAsJsonAsync(EventPath(created.Id), update);
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        update.EventTypeId = null;
+        using var omitted = await _client.PutAsJsonAsync(EventPath(created.Id), update);
+        Assert.Equal(HttpStatusCode.NoContent, omitted.StatusCode);
+        var read = await GetAsync(created.Id);
+        Assert.Equal(second.Id, read.EventTypeId);
+        Assert.Equal(renamed.Name, read.EventTypeName);
+        Assert.Equal(renamed.Color, read.EventTypeColor);
+        Assert.Equal(update.Color, read.Color);
+        var before = await ReadRowAsync(created.Id);
+        Assert.Equal(source.Id, before.ImportSourceId);
+
+        using var deleted = await _client.DeleteAsync($"{EventTypes}/{second.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.DoesNotContain(await GetEventTypesAsync(), type => type.Id == second.Id);
+        Assert.Equal(defaultType.Name, (await GetAsync(created.Id)).EventTypeName);
+
+        var after = await ReadRowAsync(created.Id);
+        Assert.Equal(defaultType.Id, after.EventTypeId);
+        Assert.Equal(before.Title, after.Title);
+        Assert.Equal(before.Description, after.Description);
+        Assert.Equal(before.StartDate, after.StartDate);
+        Assert.Equal(before.EndDate, after.EndDate);
+        Assert.Equal(before.StartTime, after.StartTime);
+        Assert.Equal(before.EndTime, after.EndTime);
+        Assert.Equal(before.IsAllDay, after.IsAllDay);
+        Assert.Equal(before.Color, after.Color);
+        Assert.Equal(before.ImportSourceId, after.ImportSourceId);
+    }
+
+    [Fact]
+    public async Task 유형_삭제_저장이_실패하면_일정의_유형_변경도_롤백한다()
+    {
+        var type = await CreateEventTypeAsync("rollback");
+        var defaultType = Assert.Single(await GetEventTypesAsync(), item =>
+            item.IsSystem && item.Name == EventType.DefaultName);
+        var create = NewRequest("rollback", Day, Day);
+        create.EventTypeId = type.Id;
+        var created = await CreateAsync(create);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeHubDbContext>();
+        var options = new DbContextOptionsBuilder<HomeHubDbContext>()
+            .UseNpgsql(db.Database.GetDbConnection())
+            .AddInterceptors(new FailTypeDeletion(created.Id, defaultType.Id))
+            .Options;
+        await using var failingDb = new HomeHubDbContext(options);
+        var controller = new EventTypesController(failingDb);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => controller.DeleteEventType(type.Id));
+
+        Assert.Equal(type.Id, (await ReadRowAsync(created.Id)).EventTypeId);
+        Assert.Contains(await GetEventTypesAsync(), item => item.Id == type.Id);
+    }
+
+    private sealed class FailTypeDeletion(long eventId, long defaultTypeId) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var db = Assert.IsType<HomeHubDbContext>(eventData.Context);
+            Assert.NotNull(db.Database.CurrentTransaction);
+            Assert.Contains(db.ChangeTracker.Entries<EventType>(), entry => entry.State == EntityState.Deleted);
+            Assert.Equal(defaultTypeId, await db.CalendarEvents.Where(e => e.Id == eventId)
+                .Select(e => e.EventTypeId).SingleAsync(cancellationToken));
+            throw new DbUpdateException("Injected failure while saving event type deletion.");
+        }
+    }
+
+    private async Task<EventTypeDto[]> GetEventTypesAsync()
+    {
+        using var response = await _client.GetAsync(EventTypes);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadAsync<EventTypeDto[]>(response);
+    }
+
+    private async Task<EventTypeDto> CreateEventTypeAsync(string suffix)
+    {
+        _sentTypeCreate = true;
+        output.WriteLine($"Event type test marker: {_marker}");
+        using var response = await _client.PostAsJsonAsync(EventTypes,
+            new { name = $" {_marker}{suffix} ", isSystem = true });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return await ReadAsync<EventTypeDto>(response);
+    }
+
     public async Task DisposeAsync()
     {
         _client?.Dispose();
-        if (!_sentCreate)
+        if (!_sentCreate && !_sentTypeCreate && !_addedImportSource)
             return;
 
         try
@@ -228,11 +374,17 @@ public sealed class CalendarEventsApiTests(
                 if (remaining.Count > 0)
                     throw new InvalidOperationException($"Rows still present for candidate IDs: {string.Join(", ", remaining)}.");
             }
+
+            if (_sentTypeCreate)
+                await db.EventTypes.Where(row => row.Name.StartsWith(_marker)).ExecuteDeleteAsync();
+
+            if (_addedImportSource)
+                await db.ImportSources.Where(row => row.Name == _marker + "source").ExecuteDeleteAsync();
         }
         catch (Exception error)
         {
             var ids = _candidateIds.Count == 0 ? "unknown" : string.Join(", ", _candidateIds.Order());
-            var message = $"Calendar event cleanup failed. Marker: {_marker}. Candidate IDs: {ids}.";
+            var message = $"Calendar API test data cleanup failed. Marker: {_marker}. Candidate IDs: {ids}.";
             output.WriteLine(message);
             throw new InvalidOperationException(message, error);
         }

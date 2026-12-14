@@ -25,6 +25,12 @@ public class CalendarEventDto
 
     public string? Color { get; set; }
 
+    public long EventTypeId { get; set; }
+
+    public string EventTypeName { get; set; } = string.Empty;
+
+    public string? EventTypeColor { get; set; }
+
     public static Expression<Func<CalendarEvent, CalendarEventDto>>
         Projection => e => new CalendarEventDto
         {
@@ -36,7 +42,10 @@ public class CalendarEventDto
             StartTime = e.StartTime,
             EndTime = e.EndTime,
             IsAllDay = e.IsAllDay,
-            Color = e.Color
+            Color = e.Color,
+            EventTypeId = e.EventTypeId,
+            EventTypeName = e.EventType.Name,
+            EventTypeColor = e.EventType.Color
         };
 
     public CalendarEvent ToEntity()
@@ -50,7 +59,8 @@ public class CalendarEventDto
             StartTime = StartTime,
             EndTime = EndTime,
             IsAllDay = IsAllDay,
-            Color = Color
+            Color = Color,
+            EventTypeId = EventTypeId
         };
     }
 }

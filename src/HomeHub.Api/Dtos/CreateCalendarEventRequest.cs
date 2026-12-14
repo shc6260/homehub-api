@@ -21,6 +21,8 @@ public class CreateCalendarEventRequest
 
     public string? Color { get; set; }
 
+    public long? EventTypeId { get; set; }
+
      public CalendarEvent ToEntity()
     {
         return CalendarEvent.Create(

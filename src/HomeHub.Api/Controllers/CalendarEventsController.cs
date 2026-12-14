@@ -4,6 +4,7 @@ using HomeHub.Api.Dtos;
 using HomeHub.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace HomeHub.Api.Controllers;
 
@@ -90,9 +91,37 @@ public class CalendarEventsController : ControllerBase
             return BadRequest(ex.Message);
         }
 
+        if (request.EventTypeId is long eventTypeId)
+        {
+            if (!await _dbContext.EventTypes.AnyAsync(e => e.Id == eventTypeId))
+                return BadRequest("존재하지 않는 일정 유형입니다.");
+
+            calendarEvent.EventTypeId = eventTypeId;
+        }
+        else
+        {
+            var defaultTypeId = await _dbContext.EventTypes
+                .Where(e => e.IsSystem && e.Name == EventType.DefaultName)
+                .Select(e => (long?)e.Id)
+                .SingleOrDefaultAsync();
+
+            if (defaultTypeId is null)
+                return Problem("기본 일정 유형이 설정되어 있지 않습니다.");
+
+            calendarEvent.EventTypeId = defaultTypeId.Value;
+        }
+
         _dbContext.CalendarEvents.Add(calendarEvent);
 
-        await _dbContext.SaveChangesAsync();
+        try
+        {
+            await _dbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.ForeignKeyViolation, TableName: "events" })
+        {
+            return Conflict("일정 유형이 변경되었습니다. 다시 조회해 주세요.");
+        }
 
         return CreatedAtAction(
             nameof(GetEvent),
@@ -112,6 +141,12 @@ public class CalendarEventsController : ControllerBase
         if (calendarEvent is null)
             return NotFound();
 
+        if (request.EventTypeId is long eventTypeId &&
+            !await _dbContext.EventTypes.AnyAsync(e => e.Id == eventTypeId))
+        {
+            return BadRequest("존재하지 않는 일정 유형입니다.");
+        }
+
         try
         {
             request.ApplyTo(calendarEvent);
@@ -121,7 +156,18 @@ public class CalendarEventsController : ControllerBase
             return BadRequest(ex.Message);
         }
 
-        await _dbContext.SaveChangesAsync();
+        if (request.EventTypeId is long requestedTypeId)
+            calendarEvent.EventTypeId = requestedTypeId;
+
+        try
+        {
+            await _dbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.ForeignKeyViolation, TableName: "events" })
+        {
+            return Conflict("일정 유형이 변경되었습니다. 다시 조회해 주세요.");
+        }
 
         return NoContent();
     }

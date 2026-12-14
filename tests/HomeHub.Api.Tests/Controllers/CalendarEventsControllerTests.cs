@@ -9,6 +9,7 @@ namespace HomeHub.Api.Tests.Controllers;
 
 public class CalendarEventsControllerTests
 {
+    private const long DefaultTypeId = 42;
     private static readonly DateOnly EventDate = new(2026, 11, 27);
 
     [Fact]
@@ -31,6 +32,8 @@ public class CalendarEventsControllerTests
         var saved = await db.CalendarEvents.AsNoTracking().SingleAsync();
         Assert.Equal(saved.Id, Assert.IsType<long>(created.RouteValues!["id"]));
         Assert.Equal("Family dinner", saved.Title);
+        Assert.Equal(DefaultTypeId, saved.EventTypeId);
+        Assert.Null(saved.ImportSourceId);
     }
 
     [Fact]
@@ -46,6 +49,8 @@ public class CalendarEventsControllerTests
         var ok = Assert.IsType<OkObjectResult>(result);
         var item = Assert.Single(Assert.IsAssignableFrom<IEnumerable<CalendarEventDto>>(ok.Value));
         Assert.Equal(overlapping.Id, item.Id);
+        Assert.Equal(DefaultTypeId, item.EventTypeId);
+        Assert.Equal(EventType.DefaultName, item.EventTypeName);
     }
 
     [Fact]
@@ -116,18 +121,46 @@ public class CalendarEventsControllerTests
         Assert.False(await db.CalendarEvents.AnyAsync());
     }
 
+    [Fact]
+    public async Task 일정_등록과_수정에서_존재하지_않는_유형을_거부한다()
+    {
+        await using var db = CreateDbContext();
+        var controller = new CalendarEventsController(db);
+        var existing = await AddEventAsync(db, EventDate, EventDate);
+        var create = new CreateCalendarEventRequest
+        {
+            Title = "New event", StartDate = EventDate, EndDate = EventDate,
+            IsAllDay = true, EventTypeId = 999
+        };
+        var update = new UpdateCalendarEventRequest
+        {
+            Title = "Changed event", StartDate = EventDate, EndDate = EventDate,
+            IsAllDay = true, EventTypeId = 999
+        };
+
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateEvent(create));
+        Assert.IsType<BadRequestObjectResult>(await controller.UpdateEvent(existing.Id, update));
+        var saved = await db.CalendarEvents.AsNoTracking().SingleAsync();
+        Assert.Equal("Original event", saved.Title);
+        Assert.Equal(DefaultTypeId, saved.EventTypeId);
+    }
+
     private static HomeHubDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<HomeHubDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
-        return new HomeHubDbContext(options);
+        var db = new HomeHubDbContext(options);
+        db.EventTypes.Add(new EventType { Id = DefaultTypeId, Name = EventType.DefaultName, IsSystem = true });
+        db.SaveChanges();
+        return db;
     }
 
     private static async Task<CalendarEvent> AddEventAsync(
         HomeHubDbContext db, DateOnly startDate, DateOnly endDate)
     {
         var entity = CalendarEvent.Create("Original event", null, startDate, endDate, null, null, true, null);
+        entity.EventTypeId = DefaultTypeId;
         db.CalendarEvents.Add(entity);
         await db.SaveChangesAsync();
         return entity;

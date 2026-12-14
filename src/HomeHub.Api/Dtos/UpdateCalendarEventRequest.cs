@@ -21,6 +21,8 @@ public class UpdateCalendarEventRequest
 
     public string? Color { get; set; }
 
+    public long? EventTypeId { get; set; }
+
     public void ApplyTo(CalendarEvent entity)
     {
         entity.Update(

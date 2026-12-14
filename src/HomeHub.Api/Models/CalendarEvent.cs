@@ -39,6 +39,16 @@ public class CalendarEvent
     [Column("color")]
     public string? Color { get; set; }
 
+    [Column("event_type_id")]
+    public long EventTypeId { get; set; }
+
+    public EventType EventType { get; set; } = null!;
+
+    [Column("import_source_id")]
+    public long? ImportSourceId { get; set; }
+
+    public ImportSource? ImportSource { get; set; }
+
     [Required]
     [Column("created_at")]
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
