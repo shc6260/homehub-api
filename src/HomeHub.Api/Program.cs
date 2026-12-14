@@ -22,6 +22,15 @@ builder.Services.AddDbContext<HomeHubDbContext>((services, options) =>
 
 builder.Services.AddControllers();
 
+if (builder.Environment.IsDevelopment())
+{
+    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        policy.WithOrigins(allowedOrigins)
+            .WithMethods("GET", "POST", "PUT", "DELETE")
+            .WithHeaders("Content-Type")));
+}
+
 var app = builder.Build();
 
 if (app.Configuration.GetConnectionString("HomeHub") is null)
@@ -34,6 +43,12 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors();
+}
+
 app.MapControllers();
 
 app.Run();
