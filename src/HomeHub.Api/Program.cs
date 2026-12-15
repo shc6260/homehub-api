@@ -1,4 +1,5 @@
 using HomeHub.Api.Data;
+using HomeHub.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +22,11 @@ builder.Services.AddDbContext<HomeHubDbContext>((services, options) =>
 });
 
 builder.Services.AddControllers();
+builder.Services.AddDataProtection();
+builder.Services.AddHttpClient<OpenAiResponsesClient>(client =>
+    client.Timeout = TimeSpan.FromSeconds(60))
+    .RedactLoggedHeaders(_ => true);
+builder.Services.AddScoped<ScheduleExtractionService>();
 
 if (builder.Environment.IsDevelopment())
 {
