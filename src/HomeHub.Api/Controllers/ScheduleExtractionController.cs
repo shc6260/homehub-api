@@ -26,7 +26,7 @@ public sealed class ScheduleExtractionController(ScheduleExtractionService servi
         using var buffer = new MemoryStream((int)image.Length);
         await image.CopyToAsync(buffer, cancellationToken);
         var mediaType = DetectType(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
-        if (mediaType is null || !string.Equals(mediaType, image.ContentType, StringComparison.OrdinalIgnoreCase))
+        if (mediaType is null)
             return Problem(statusCode: 415, title: "PNG, JPEG 또는 WebP 이미지가 필요합니다.");
 
         try
@@ -46,8 +46,7 @@ public sealed class ScheduleExtractionController(ScheduleExtractionService servi
         if (bytes.Length >= 33 && bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
             bytes[12..16].SequenceEqual("IHDR"u8) && bytes[^8..^4].SequenceEqual("IEND"u8))
             return "image/png";
-        if (bytes.Length >= 11 && bytes.StartsWith(new byte[] { 255, 216, 255 }) &&
-            bytes.EndsWith(new byte[] { 255, 217 }))
+        if (bytes.Length >= 11 && bytes.StartsWith(new byte[] { 255, 216, 255 }))
             return "image/jpeg";
         if (bytes.Length >= 20 && bytes.StartsWith("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8) &&
             System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..8]) == bytes.Length - 8 &&
